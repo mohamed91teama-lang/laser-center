@@ -4,7 +4,10 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
+import android.view.WindowManager
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,14 +30,37 @@ class MainActivity : AppCompatActivity() {
     private lateinit var processor: LaserProcessor
     private var cameraHelper: ICameraHelper? = null
 
-    private var currentLang = "ar"
+    private var currentLang = "en"
     private var settingsVisible = false
     private var currentDevice: UsbDevice? = null
     private var activeSize: Size? = null
     private val isProcessing = AtomicBoolean(false)
 
     @Volatile
+    private var isCameraOpen = false
+
+    @Volatile
+    private var permissionDenied = false
+
+    @Volatile
     private var params = LaserParams()
+
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private val reconnectRunnable = object : Runnable {
+        override fun run() {
+            if (!isCameraOpen && !permissionDenied) {
+                val dev = currentDevice ?: cameraHelper?.deviceList?.firstOrNull()
+                if (dev != null) {
+                    currentDevice = dev
+                    try {
+                        cameraHelper?.selectDevice(dev)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            reconnectHandler.postDelayed(this, 2000L)
+        }
+    }
 
     private val requestCamPerm = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -45,6 +71,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -53,6 +81,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         processor = LaserProcessor()
+        binding.rbEn.isChecked = true
         setupControls()
         applyTranslations()
         showNoCamera("noCam")
@@ -62,14 +91,17 @@ class MainActivity : AppCompatActivity() {
         } else {
             requestCamPerm.launch(Manifest.permission.CAMERA)
         }
+
+        reconnectHandler.postDelayed(reconnectRunnable, 2000L)
     }
 
     private fun initUvcHelper() {
         val helper = CameraHelper()
         helper.setStateCallback(object : ICameraHelper.StateCallback {
             override fun onAttach(device: UsbDevice) {
+                permissionDenied = false
+                currentDevice = device
                 runOnUiThread {
-                    currentDevice = device
                     binding.tvCamName.text = device.productName ?: "USB OTG Camera"
                 }
                 helper.selectDevice(device)
@@ -80,6 +112,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onCameraOpen(device: UsbDevice) {
+                isCameraOpen = true
                 val sizes = helper.supportedSizeList
                 val preferred = sizes?.firstOrNull { it.width == 960 && it.height == 720 }
                     ?: sizes?.firstOrNull { it.width == 640 && it.height == 480 }
@@ -96,13 +129,17 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onCameraClose(device: UsbDevice) {
+                isCameraOpen = false
                 runOnUiThread { showNoCamera("camDisconnected") }
             }
 
-            override fun onDeviceClose(device: UsbDevice) {}
+            override fun onDeviceClose(device: UsbDevice) {
+                isCameraOpen = false
+            }
 
             override fun onDetach(device: UsbDevice) {
                 if (device == currentDevice) {
+                    isCameraOpen = false
                     currentDevice = null
                     runOnUiThread {
                         binding.tvCamName.text = "—"
@@ -112,6 +149,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onCancel(device: UsbDevice) {
+                isCameraOpen = false
+                permissionDenied = true
                 runOnUiThread { showNoCamera("noCam") }
             }
         })
@@ -169,6 +208,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnReconnectCam.setOnClickListener {
+            permissionDenied = false
             val dev = currentDevice ?: cameraHelper?.deviceList?.firstOrNull()
             if (dev != null) {
                 currentDevice = dev
@@ -245,6 +285,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        reconnectHandler.removeCallbacks(reconnectRunnable)
         cameraHelper?.releaseAll()
         cameraHelper = null
     }
