@@ -88,7 +88,7 @@ class MainActivity : AppCompatActivity() {
                     activeSize = preferred
                     helper.previewSize = preferred
                 } else {
-                    activeSize = Size(UVCCamera.DEFAULT_PREVIEW_WIDTH, UVCCamera.DEFAULT_PREVIEW_HEIGHT, 0, 0)
+                    activeSize = helper.previewSize
                 }
 
                 helper.setFrameCallback(frameCallback, UVCCamera.PIXEL_FORMAT_NV21)
@@ -128,19 +128,18 @@ class MainActivity : AppCompatActivity() {
                 binding.ivMask.setImageBitmap(res.maskBitmap)
                 val t = I18n.get(currentLang)
                 binding.tvLiveInfo.text = if (res.detected) {
-                    String.format(
-                        Locale.US,
-                        " dx  : %+.1f px
- dy  : %+.1f px
- Dist: %.1f px
- Area: %d px²
- %s: %d  (✓ %d | ✗ %d)",
-                        res.ex, res.ey, res.dist, res.area.toInt(),
-                        t.blobs, res.nTotal, res.nArea, res.nShape
-                    )
+                    buildString {
+                        appendLine(String.format(Locale.US, " dx  : %+.1f px", res.ex))
+                        appendLine(String.format(Locale.US, " dy  : %+.1f px", res.ey))
+                        appendLine(String.format(Locale.US, " Dist: %.1f px", res.dist))
+                        appendLine(String.format(Locale.US, " Area: %d px²", res.area.toInt()))
+                        append(" ${t.blobs}: ${res.nTotal}  (✓ ${res.nArea} | ✗ ${res.nShape})")
+                    }
                 } else {
-                    " ${t.noLaser}
- ${t.blobs}: ${res.nTotal}  (✓ ${res.nArea} | ✗ ${res.nShape})"
+                    buildString {
+                        appendLine(" ${t.noLaser}")
+                        append(" ${t.blobs}: ${res.nTotal}  (✓ ${res.nArea} | ✗ ${res.nShape})")
+                    }
                 }
             }
         } catch (e: Exception) {
